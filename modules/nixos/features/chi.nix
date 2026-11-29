@@ -39,7 +39,10 @@
     age.secrets = {
       cloudflared-chimera.file = ../../../secrets/cloudflared-chimera.age;
       chi-github.file = ../../../secrets/chi-github.age;
+      chi-builder.file = ../../../secrets/chi-builder.age;
     };
+
+    programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
 
     services.cloudflared = {
       enable = true;
