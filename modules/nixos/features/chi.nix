@@ -8,11 +8,29 @@
     port = 8377;
     origin = "http://127.0.0.1:${toString port}";
 
+    phone = pkgs.callPackage "${inputs.nixos-config}/pkgs/phone" {};
+    phoneConfig = (pkgs.formats.toml {}).generate "phone-config.toml" {hosts.rose.enable = true;};
+    chiPhone = pkgs.writeShellScriptBin "phone" ''
+      # A non-localhost socket stops adb from starting its own server, so chi borrows luisnquin's server and its authorized key.
+      ADB_SERVER_SOCKET=tcp:127.0.0.1:5037 XDG_CONFIG_HOME=${pkgs.linkFarm "chi-phone" {"phone/config.toml" = phoneConfig;}} exec ${phone}/bin/phone "$@"
+    '';
+
+    tailnetCerts = pkgs.writeShellApplication {
+      name = "chi-tailnet-certs";
+      runtimeInputs = [config.services.tailscale.package pkgs.jq];
+      text = ''
+        tailscale status --json | jq -e '.CertDomains | length > 0' >/dev/null && exit 0
+        echo "chi-tailnet: tailscale reports no HTTPS cert domain; enable HTTPS certificates in the Tailscale admin" >&2
+        exit 1
+      '';
+    };
+
     ntfy = pkgs.writeShellApplication {
       name = "ntfy";
       runtimeInputs = [pkgs.curl pkgs.jq];
       text = ''
         event=$(cat)
+        click=$(printf '%s' "$event" | jq -r '.url // empty')
         priority=default
         case "$(printf '%s' "$event" | jq -r .type)" in
           issue.new | issue.regressed | build.failed) priority=high ;;
@@ -20,7 +38,7 @@
         printf '%s' "$event" \
           | jq -r '[.type, .repo // .project, .version // .title, .culprit] | map(select(. and . != "")) | join(" ")' \
           | curl -fsS --max-time 10 -H "Title: chi $(printf '%s' "$event" | jq -r .org)" \
-            -H "Priority: $priority" -H "Click: $(printf '%s' "$event" | jq -r .url)" \
+            -H "Priority: $priority" ''${click:+-H "Click: $click"} \
             --data-binary @- http://nyx:2586/notifications >/dev/null
       '';
     };
@@ -43,6 +61,13 @@
     };
 
     programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
+
+    programs.ssh.extraConfig = ''
+      Match host rose localuser chi
+        User chi-builder
+        IdentityFile /run/credentials/chi.service/ssh-key
+        IdentitiesOnly yes
+    '';
 
     services.cloudflared = {
       enable = true;
@@ -67,6 +92,40 @@
       hooks.ntfy = lib.getExe ntfy;
       agents = [pkgs.llm-agents.claude-code pkgs.llm-agents.codex];
       githubSecretFile = config.age.secrets.chi-github.path;
+      sshKeyFile = config.age.secrets.chi-builder.path;
+      builders = [
+        {
+          name = "nyx";
+          ssh = "ssh://chi-builder@nyx:357";
+          system = "x86_64-linux";
+          nix = "/run/current-system/sw/bin/nix";
+        }
+        {
+          name = "rose";
+          ssh = "chi-builder@rose";
+          system = "aarch64-darwin";
+          nix = "/nix/var/nix/profiles/default/bin/nix";
+        }
+      ];
+      knownHosts = lib.concatMapStrings (h: "${lib.concatStringsSep "," h.hostNames} ${h.publicKey}\n") (
+        lib.filter (h: lib.elem "rose" h.hostNames || lib.elem "[nyx]:357" h.hostNames) (lib.attrValues config.programs.ssh.knownHosts)
+      );
+      extraPackages = [chiPhone pkgs.android-tools];
+    };
+
+    systemd.services.chi-tailnet = {
+      description = "chi on the tailnet over tailscale serve";
+      wantedBy = ["multi-user.target"];
+      after = ["tailscaled.service"];
+      wants = ["tailscaled.service"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        TimeoutStartSec = 60;
+        ExecCondition = lib.getExe tailnetCerts;
+        ExecStart = "${lib.getExe config.services.tailscale.package} serve --bg --https=443 ${origin}";
+        ExecStop = "${lib.getExe config.services.tailscale.package} serve --https=443 off";
+      };
     };
 
     systemd.services.chi = {
