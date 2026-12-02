@@ -14,6 +14,9 @@
     };
 
     config = {
+      # nixos-raspberrypi sets 7, so every USB info line lands on tty7 and scrolls the scene.
+      boot.consoleLogLevel = lib.mkForce 4;
+
       environment.systemPackages = [farm];
 
       systemd.services.farm = {
