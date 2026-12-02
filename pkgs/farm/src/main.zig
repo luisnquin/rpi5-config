@@ -136,7 +136,7 @@ pub fn main(init: std.process.Init) !void {
 
     if (once) {
         const size = winsize(1) orelse [2]i32{ 120, 40 };
-        resize(size);
+        _ = resize(size);
         const now = realtime();
         sys.tz = tzOffset(now);
         sample(&sys);
@@ -179,10 +179,14 @@ fn daemon(sys: *Sys, idle: i64, night: [2]u8) noreturn {
             shown = true;
             full = true;
             frame = 0;
-            if (winsize(0)) |s| resize(s);
             sys.tz = tzOffset(now);
             emit("\x1b[?25l\x1b[?7l\x1b[0m\x1b[2J");
         }
+        // The console grows when HDMI shows up after boot; the kernel fills new cells with our last background.
+        if (winsize(0)) |s| if (resize(s)) {
+            emit("\x1b[0m\x1b[2J");
+            full = true;
+        };
         const hour: u8 = @intCast(@divFloor(@mod(now + sys.tz, 86400), 3600));
         if (inNight(night, hour)) {
             if (!blanked) {
@@ -320,9 +324,13 @@ fn winsize(fd: i32) ?[2]i32 {
     return .{ ws.col, ws.row };
 }
 
-fn resize(s: [2]i32) void {
-    W = std.math.clamp(s[0], 1, MAXW);
-    H = std.math.clamp(s[1], 1, MAXH);
+fn resize(s: [2]i32) bool {
+    const w = std.math.clamp(s[0], 1, MAXW);
+    const h = std.math.clamp(s[1], 1, MAXH);
+    const changed = w != W or h != H;
+    W = w;
+    H = h;
+    return changed;
 }
 
 
@@ -1037,6 +1045,14 @@ test "rain falls in some slots but not most" {
     try std.testing.expect(wet > 50 and wet < 250);
 }
 
+test "resize reports only real size changes" {
+    _ = resize(.{ 80, 25 });
+    try std.testing.expect(!resize(.{ 80, 25 }));
+    try std.testing.expect(resize(.{ 240, 75 }));
+    try std.testing.expect(resize(.{ MAXW + 10, MAXH + 10 }));
+    try std.testing.expect(!resize(.{ MAXW + 20, MAXH + 20 }));
+}
+
 test "parsers and labels" {
     try std.testing.expectEqual(@as(?u64, 4321), field("usage_usec 4321\nuser_usec 1\n", "usage_usec"));
     try std.testing.expectEqual(@as(?u64, 16000000), field("MemTotal:       16000000 kB\n", "MemTotal:"));
@@ -1061,7 +1077,7 @@ test "scene draws at small, typical and max sizes without escaping the grid" {
     np = peers.len;
     const sys: Sys = .{ .mem = 99, .disk = 100, .load = 9, .busy = 100, .temp = 80, .net = 1e9, .up = 99999, .wifi = 70, .dbm = -40, .eth = 1000 };
     for ([_][2]i32{ .{ 10, 5 }, .{ 40, 14 }, .{ 80, 24 }, .{ 240, 75 }, .{ MAXW, MAXH } }) |size| {
-        resize(size);
+        _ = resize(size);
         for ([_]i64{ 0, 7 * 3600, 13 * 3600, 23 * 3600 }) |t| {
             nw = MAX_WORK;
             draw(&sys, 999, t);
