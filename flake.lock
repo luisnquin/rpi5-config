@@ -92,11 +92,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796425285,
-        "narHash": "sha256-K2VZYWQPYelcuT1vdqE19Df7pmmC11WaK/ux3HB2eSY=",
+        "lastModified": 1796427110,
+        "narHash": "sha256-0BoDMgi21zJTbaOz/aHpdjncPojzL/xIcncXkuX36S4=",
         "owner": "0xc000022070",
         "repo": "chi",
-        "rev": "ec45f10eabd4e92213fc16c00006d144b2d8b6c4",
+        "rev": "a8416495dcadfbd0f0b9945aaabb9ac322a9180f",
         "type": "github"
       },
       "original": {
