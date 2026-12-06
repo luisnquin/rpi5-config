@@ -15,7 +15,7 @@
 
     config = {
       # nixos-raspberrypi sets 7, so every USB info line lands on tty7 and scrolls the scene.
-      boot.consoleLogLevel = lib.mkForce 4;
+      boot.consoleLogLevel = lib.mkForce 3;
 
       environment.systemPackages = [farm];
 
@@ -32,8 +32,8 @@
           TTYReset = true;
           TTYVHangup = true;
           DynamicUser = true;
-          AmbientCapabilities = ["CAP_SYS_TTY_CONFIG"];
-          CapabilityBoundingSet = ["CAP_SYS_TTY_CONFIG"];
+          AmbientCapabilities = ["CAP_SYS_TTY_CONFIG" "CAP_SYSLOG"];
+          CapabilityBoundingSet = ["CAP_SYS_TTY_CONFIG" "CAP_SYSLOG"];
           NoNewPrivileges = true;
           ProtectSystem = "strict";
           ProtectHome = true;

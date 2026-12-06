@@ -12,6 +12,7 @@ const usage =
     \\  cgroup argument (a unit like skinner.service, or a path under
     \\  /sys/fs/cgroup) is pinned first and shown even when stopped.
     \\  Tailnet peers are cabins on the hills, a fire burning while online.
+    \\  The last kernel errors from /dev/kmsg are written across the sky.
     \\  --once prints a single frame to stdout and exits.
     \\
 ;
@@ -61,6 +62,11 @@ const Peer = struct { name: [16]u8 = undefined, len: usize = 0, online: bool = f
 var peers: [16]Peer = undefined;
 var np: usize = 0;
 var ts_buf: [1 << 16]u8 = undefined;
+
+const Kmsg = struct { buf: [200]u8 = undefined, len: usize = 0, at: i64 = 0 };
+var kmsgs: [3]Kmsg = @splat(.{});
+var nkmsg: usize = 0;
+var kfd: i32 = -1;
 
 const Sys = struct {
     load: f32 = 0,
@@ -210,7 +216,7 @@ fn daemon(sys: *Sys, idle: i64, night: [2]u8) noreturn {
         }
         if (frame % (FPS * 2) == 0) sample(sys);
         draw(sys, frame, now + sys.tz);
-        present(full);
+        present(full or frame % (FPS * 60) == 0);
         full = false;
         frame += 1;
         if (waitKey(1000 / FPS)) {
@@ -468,6 +474,7 @@ fn sample(s: *Sys) void {
             s.dbm = std.fmt.parseInt(i32, std.mem.trimEnd(u8, nth(line[colon + 1 ..], 2) orelse "0", "."), 10) catch 0;
         }
     }
+    kernelErrors();
     if (s.ts_at == 0 or now - s.ts_at > 30 * std.time.ns_per_s) {
         s.ts_at = now;
         tailnet();
@@ -596,6 +603,53 @@ fn treeRss(p: *[512]u8, len: usize, depth: u8) u64 {
         total += treeRss(p, len + 1 + name.len, depth + 1);
     }
     return total;
+}
+
+fn kernelErrors() void {
+    if (kfd < 0) {
+        const rc = linux.open("/dev/kmsg", .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0);
+        if (bad(rc)) return;
+        kfd = @intCast(rc);
+    }
+    const boot = realtime() - @divFloor(clock(.MONOTONIC), std.time.ns_per_s);
+    var b: [2048]u8 = undefined;
+    while (true) {
+        const r = linux.read(kfd, &b, b.len);
+        if (bad(r)) {
+            if (linux.errno(r) == .PIPE) continue;
+            return;
+        }
+        if (r == 0) return;
+        const m = parseKmsg(b[0..r]) orelse continue;
+        const k = &kmsgs[nkmsg % kmsgs.len];
+        k.len = @min(m.msg.len, k.buf.len);
+        @memcpy(k.buf[0..k.len], m.msg[0..k.len]);
+        k.at = boot + @as(i64, @intCast(m.us / std.time.us_per_s));
+        nkmsg += 1;
+    }
+}
+
+fn parseKmsg(rec: []const u8) ?struct { msg: []const u8, us: u64 } {
+    const semi = std.mem.indexOfScalar(u8, rec, ';') orelse return null;
+    var it = std.mem.splitScalar(u8, rec[0..semi], ',');
+    const pri = std.fmt.parseInt(u32, it.next().?, 10) catch return null;
+    if (pri > 3) return null;
+    _ = it.next();
+    const us = std.fmt.parseInt(u64, it.next() orelse return null, 10) catch return null;
+    const body = rec[semi + 1 ..];
+    return .{ .msg = body[0 .. std.mem.indexOfScalar(u8, body, '\n') orelse body.len], .us = us };
+}
+
+fn kernelLog(tz: i32) void {
+    const n = @min(nkmsg, kmsgs.len);
+    for (0..n) |i| {
+        const k = &kmsgs[(nkmsg - n + i) % kmsgs.len];
+        const t: u64 = @intCast(@mod(k.at + tz, 86400));
+        var b: [8]u8 = undefined;
+        const y: i32 = @intCast(i);
+        const x = text(1, y, std.fmt.bufPrint(&b, "{d:0>2}:{d:0>2} ", .{ t / 3600, t / 60 % 60 }) catch "", yellow);
+        _ = text(x, y, k.buf[0..k.len], bred);
+    }
 }
 
 fn tzOffset(now: i64) i32 {
@@ -879,6 +933,7 @@ fn draw(s: *const Sys, frame: u64, local: i64) void {
     put(hx, hy, 'o', bwhite);
 
     fields(hx + 7, hz + 1, W - 1, road, day, f);
+    kernelLog(s.tz);
     status(s, local);
 }
 
@@ -1037,6 +1092,15 @@ test "tailnet peers parse from local api status" {
     try std.testing.expectEqualStrings("faraday", peers[0].name[0..peers[0].len]);
     try std.testing.expect(peers[1].online and peers[1].active and !peers[2].online);
     try std.testing.expectEqualStrings("ori0n", peers[2].name[0..peers[2].len]);
+}
+
+test "kmsg keeps kernel errors only" {
+    const m = parseKmsg("3,812,79264871234,-;brcmfmac: brcmf_set_channel: set chanspec 0xd022 fail, reason -52\n SUBSYSTEM=sdio\n").?;
+    try std.testing.expectEqualStrings("brcmfmac: brcmf_set_channel: set chanspec 0xd022 fail, reason -52", m.msg);
+    try std.testing.expectEqual(@as(u64, 79264871234), m.us);
+    try std.testing.expect(parseKmsg("4,813,1,-;sr 0:0:0:0: Power-on or device reset occurred\n") == null);
+    try std.testing.expect(parseKmsg("11,814,1,-;user error via /dev/kmsg\n") == null);
+    try std.testing.expect(parseKmsg("garbage") == null);
 }
 
 test "rain falls in some slots but not most" {
