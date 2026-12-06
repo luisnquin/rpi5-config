@@ -7,6 +7,7 @@
       nanovu
       nvmeBtrfs
       pavlov
+      pumpkin
       raspberryPi5
       skinner
       wifi
