@@ -4,22 +4,24 @@ const linux = std.os.linux;
 const usage =
     \\usage: farm [--once] [--idle secs] [--night H-H] [cgroup...]
     \\
-    \\  Draws a farm on its own virtual console and switches to it after the
-    \\  active console has seen no input for --idle seconds (300). Any key
-    \\  switches back. During --night hours the screen is blanked instead.
-    \\  Every running service and user slice becomes a field, biggest RSS
-    \\  first: crops grow with its RSS, workers walk it with its CPU. Each
+    \\  Draws a wall of red strings on its own virtual console and switches
+    \\  to it after the active console has seen no input for --idle seconds
+    \\  (300). Any key switches back. During --night hours the screen is
+    \\  blanked instead. Every running service and user slice owns some of
+    \\  the strings, biggest RSS first, and they glow with its CPU. Each
     \\  cgroup argument (a unit like skinner.service, or a path under
-    \\  /sys/fs/cgroup) is pinned first and shown even when stopped.
-    \\  Tailnet peers are cabins on the hills, a fire burning while online.
-    \\  The last kernel errors from /dev/kmsg are written across the sky.
+    \\  /sys/fs/cgroup) is pinned first and shown even when stopped. CPU
+    \\  load grows the wall and brings floods of static, network traffic
+    \\  sheds sparks and tears rows, the wall burns at 80°C, and every new
+    \\  kernel error from /dev/kmsg floods the screen and is written across
+    \\  the top.
     \\  --once prints a single frame to stdout and exits.
     \\
 ;
 
 const MAXW = 320;
 const MAXH = 120;
-const FPS = 4;
+const FPS = 8;
 const MAX_WORK = 64;
 
 const VT_GETSTATE = 0x5603;
@@ -29,15 +31,13 @@ const TIOCGWINSZ = 0x5413;
 
 const black: u4 = 0;
 const red: u4 = 1;
-const green: u4 = 2;
 const brown: u4 = 3;
-const blue: u4 = 4;
 const magenta: u4 = 5;
 const white: u4 = 7;
 const gray: u4 = 8;
 const bred: u4 = 9;
 const bgreen: u4 = 10;
-const bcyan: u4 = 14;
+const bmagenta: u4 = 13;
 const yellow: u4 = 11;
 const bwhite: u4 = 15;
 
@@ -50,9 +50,6 @@ var H: i32 = 24;
 
 var out_buf: [1 << 16]u8 = undefined;
 var out_len: usize = 0;
-
-var rot: f32 = 0;
-var cart: f32 = 0;
 
 var works: [MAX_WORK]Work = undefined;
 var nw: usize = 0;
@@ -148,7 +145,8 @@ pub fn main(init: std.process.Init) !void {
         sample(&sys);
         sleepMs(500);
         sample(&sys);
-        draw(&sys, 0, now + sys.tz);
+        seen_kmsg = nkmsg;
+        draw(&sys, 40, now + sys.tz);
         dump();
         return;
     }
@@ -705,14 +703,6 @@ fn text(x: i32, y: i32, s: []const u8, fg: u4) i32 {
     return i;
 }
 
-fn sprite(x: i32, y: i32, lines: []const []const u8, fg: u4) void {
-    for (lines, 0..) |line, j| {
-        var it = (std.unicode.Utf8View.init(line) catch continue).iterator();
-        var i = x;
-        while (it.nextCodepoint()) |cp| : (i += 1) if (cp != ' ') put(i, y + @as(i32, @intCast(j)), cp, fg);
-    }
-}
-
 fn hash(a: i32, b: i32, c: u32) u32 {
     var h = @as(u32, @bitCast(a)) *% 0x9E3779B1 ^ @as(u32, @bitCast(b)) *% 0x85EBCA77 ^ c *% 0xC2B2AE3D;
     h ^= h >> 15;
@@ -786,243 +776,164 @@ fn dump() void {
 }
 
 
-const crops = [_]u21{ '.', ',', 'τ', '♣', '♠' };
-const sun = [_][]const u8{ "▄██▄", "▀██▀" };
-const moon = [_][]const u8{ "▄▀▀", "▀▄▄" };
-const cloud = [_][]const u8{ "  ▄▄█▄▄  ", "▀▀▀▀▀▀▀▀▀" };
-const roof = [_][]const u8{ "     ▄██▄     ", "  ▄████████▄  ", "▄████████████▄" };
-const door = [_][]const u8{ "╔════╗", "║▒▒▒▒║", "║▒▒▒▒║" };
+var surge: u32 = 0;
+var dark = false;
+var seen_kmsg: usize = 0;
 
-fn raining(local: i64) bool {
-    return hash(@truncate(@divFloor(local, 1200)), 0, 11) % 100 < 12;
+fn lattice(x: i32, y: i32) f32 {
+    return @as(f32, @floatFromInt(hash(x, y, 31) & 1023)) / 1023;
+}
+
+fn noise(x: f32, y: f32) f32 {
+    const x0 = @floor(x);
+    const y0 = @floor(y);
+    const ix: i32 = @intFromFloat(x0);
+    const iy: i32 = @intFromFloat(y0);
+    const u = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
+    const v = (y - y0) * (y - y0) * (3 - 2 * (y - y0));
+    const top = std.math.lerp(lattice(ix, iy), lattice(ix + 1, iy), u);
+    const bot = std.math.lerp(lattice(ix, iy + 1), lattice(ix + 1, iy + 1), u);
+    return std.math.lerp(top, bot, v);
+}
+
+fn heat(k: i32) f32 {
+    if (nw == 0) return 0;
+    const w = &works[@intCast(@mod(k, @as(i32, @intCast(nw))))];
+    return if (w.up) @min(0.35, w.cpu / 200) else 0;
+}
+
+fn static(f: u32, flood: bool) void {
+    var x: i32 = 0;
+    while (x < W) : (x += 1) {
+        const life = 2 + hash(x, 0, 47) % 5;
+        const h = hash(x, @bitCast(f / (if (flood) 1 else life)), 45);
+        if (!flood and h % 31 != 0) continue;
+        if (flood and h % 5 == 0) continue;
+        const y0: i32 = if (flood and h % 3 == 0) 0 else @intCast((h >> 8) % @as(u32, @intCast(H - 1)));
+        const len: i32 = @intCast(1 + (h >> 16) % @as(u32, @intCast(H - 1)));
+        const glyphs = if (flood) [_]u21{ '█', '▓', '▒', '░', '│', '▌' } else [_]u21{ '│', '│', '│', '▌', ':', '│' };
+        const tones = if (flood) [_]u4{ bred, red, red, brown } else [_]u4{ red, red, brown, bred };
+        var y = y0;
+        while (y < @min(H - 1, y0 + len)) : (y += 1) {
+            const c = hash(x, y, f);
+            if (c % 4 == 0) continue;
+            put(x, y, glyphs[(h >> 4) % glyphs.len], tones[(c >> 3) % tones.len]);
+        }
+    }
+}
+
+fn wall(s: *const Sys, t: f32, f: u32) void {
+    const fw: f32 = @floatFromInt(W);
+    const fh: f32 = @floatFromInt(H);
+    const vx = fw * 0.74;
+    const vy = fh - 3;
+    const busy = std.math.clamp(s.busy / 100, 0, 1);
+    const reach = @sqrt(fw * fw + 4 * fh * fh) * (0.62 + 0.25 * busy);
+    const breathe = 0.6 + 0.4 * @sin(t * 0.13);
+    const sway = 0.3 * @sin(t * 0.21);
+    const strings = fw / 3;
+    const kb: f32 = @floatCast(s.net / 1024);
+    const spray: u32 = @intFromFloat(@max(2, 10 - @log2(1 + kb)));
+    var y: i32 = 0;
+    while (y < H - 1) : (y += 1) {
+        var x: i32 = 0;
+        while (x < W) : (x += 1) {
+            const dx = vx - @as(f32, @floatFromInt(x));
+            const dy = (vy - @as(f32, @floatFromInt(y))) * 2;
+            const d = @sqrt(dx * dx + dy * dy);
+            if (d < 1) continue;
+            const a = std.math.atan2(dy, dx);
+            if (a < 0.03 or a > 2.6) continue;
+            const edge = reach * (0.7 + 0.3 * noise(a * 3 + t * 0.15, t * 0.35));
+            const r = d / edge;
+            const bend = a + sway * r * r + 0.06 * @sin(r * 6 - t * 1.3);
+            const u = bend * strings;
+            const k: i32 = @intFromFloat(@floor(u));
+            const frac = u - @floor(u);
+            if (r > 1 or a > 1.75) {
+                if (r > 1.7 or frac > 0.3) continue;
+                const p = hash(k, @intFromFloat(@floor(d * 0.5 - t * 4)), 53);
+                if (p % (spray + @as(u32, @intFromFloat(@max(0, r - 1) * 60))) != 0) continue;
+                put(x, y, if (p & 16 != 0) '·' else if (p & 32 != 0) '.' else '*', if (p & 64 != 0) bwhite else bmagenta);
+                continue;
+            }
+            const mass = noise(d * 0.05 - t * 0.5, a * 2.5 + t * 0.1) * breathe + (if (s.temp >= 80) @as(f32, 0.15) else 0);
+            const bg: u3 = if (mass > 0.72) (if (r > 0.55) magenta else red) else 0;
+            const g = noise(d * 0.09 - t * 0.9, bend * 5) * breathe + heat(k) + r * r * r * r * 0.35;
+            if (frac > 0.55 or g < 0.3) {
+                const haze = mass + @as(f32, @floatFromInt(hash(x, y, f) % 16)) / 160;
+                if (bg != 0) paint(x, y, ' ', red, bg) else if (haze > 0.5) put(x, y, if (haze > 0.64) '▓' else if (haze > 0.57) '▒' else '░', if (r > 0.6 and haze > 0.6) magenta else red);
+                continue;
+            }
+            const ch: u21 = if (g < 0.4) '.' else if (bend < 0.35) '─' else if (bend < 1.3) '\\' else '│';
+            const tone = if (g > 0.95) bwhite else if (g > 0.75) (if (r > 0.6) bmagenta else bred) else if (g > 0.5) (if (@mod(k, 3) == 0) magenta else bred) else if (bg == red) black else red;
+            paint(x, y, ch, tone, bg);
+        }
+    }
+}
+
+fn presence(f: u32) void {
+    const slot = f / (FPS * 45);
+    const h = hash(@bitCast(slot), 0, 61);
+    const at = f % (FPS * 45);
+    if (h % 3 != 0 or at < FPS * 20 or at >= FPS * 24 or at / 3 == (FPS * 22) / 3) return;
+    const x: i32 = @intCast((h >> 4) % @as(u32, @intCast(@divTrunc(W, 2))) + 2);
+    const y: i32 = @intCast((h >> 12) % @as(u32, @intCast(@max(1, H - 8))) + 3);
+    for ([_]i32{ 0, 4 }) |o| {
+        paint(x + o - 1, y, ' ', black, 0);
+        paint(x + o, y, '▄', bwhite, 0);
+        paint(x + o + 1, y, ' ', black, 0);
+    }
 }
 
 fn draw(s: *const Sys, frame: u64, local: i64) void {
     @memset(back[0..@intCast(W * H)], .{});
     if (W < 40 or H < 14) return status(s, local);
 
-    const secs: f32 = @floatFromInt(@mod(local, 86400));
-    const hour = secs / 3600;
-    const day = hour >= 6 and hour < 18;
-    const rain = raining(local);
-    const dusk = @abs(hour - 6) < 0.5 or @abs(hour - 18) < 0.5;
-    const sky: u3 = if (rain) (if (day) white else black) else if (dusk) magenta else if (day) blue else black;
-    const soil: u3 = if (day) green else black;
-    const hz = @max(6, @divTrunc(H * 2, 5));
-    const road = H - 2;
     const f: u32 = @truncate(frame);
+    const t = @as(f32, @floatFromInt(frame)) / FPS;
 
-    rect(0, 0, W, hz, ' ', white, sky);
-    if (!day and !rain) {
-        var y: i32 = 0;
-        while (y < hz - 2) : (y += 1) {
-            var x: i32 = 0;
-            while (x < W) : (x += 1) {
-                const h = hash(x, y, 1);
-                if (h % 61 == 0) put(x, y, if ((h >> 8) % 7 == (f / 6) % 7) '*' else '.', if (h % 2 == 0) bwhite else gray);
-            }
+    if (surge == 0) {
+        const odds: u32 = 5 + @as(u32, @intFromFloat(std.math.clamp(s.busy, 0, 100) / 5));
+        if (nkmsg != seen_kmsg or hash(@bitCast(f), 0, 41) % 1000 < odds) {
+            seen_kmsg = nkmsg;
+            surge = 3 + hash(@bitCast(f), 1, 41) % 4;
+            dark = true;
         }
     }
-
-    const arc = (if (day) hour - 6 else @mod(hour - 18, 24)) / 12;
-    const span: f32 = @floatFromInt(W - 6);
-    const lift: f32 = @floatFromInt(hz - 4);
-    const by: i32 = @intFromFloat(@as(f32, @floatFromInt(hz - 3)) - @sin(arc * std.math.pi) * lift);
-    if (!rain) sprite(@intFromFloat(1 + arc * span), by, if (day) &sun else &moon, if (!day) bwhite else if (s.temp >= 80) bred else yellow);
-
-    const clouds: u32 = s.mem / 12 + @as(u32, if (rain) 8 else 0);
-    for (0..clouds) |i| {
-        const k: i32 = @intCast(i);
-        const lane: u32 = @intCast(W + 18);
-        const x = @as(i32, @intCast((hash(k, 0, 7) + f * (1 + hash(k, 0, 3) % 3) / (FPS * 3)) % lane)) - 9;
-        const y: i32 = @intCast(hash(k, 0, 5) % @as(u32, @intCast(@max(1, hz - 6))));
-        sprite(x, y, &cloud, if (rain) gray else if (day) bwhite else gray);
+    if (dark) {
+        dark = false;
+        return status(s, local);
     }
-
-    var x: i32 = 0;
-    while (x < W) : (x += 1) {
-        const fx: f32 = @floatFromInt(x);
-        const half: i32 = @intFromFloat(2 + (@sin(fx / 7) + 1) * 1.5 + (@sin(fx / 19 + 2) + 1) * 1.5);
-        var j: i32 = 0;
-        while (j < @divTrunc(half, 2)) : (j += 1) put(x, hz - 1 - j, '█', green);
-        if (@mod(half, 2) == 1) put(x, hz - 1 - @divTrunc(half, 2), '▄', green);
-    }
-
-    rect(0, hz, W, road - hz, ' ', white, soil);
-    var y: i32 = hz;
-    while (y < road) : (y += 1) {
-        x = 0;
-        while (x < W) : (x += 1) {
-            const h = hash(x, y, 2);
-            if (h % 13 == 0) put(x, y, if (h % 3 == 0) '"' else ',', if (day) bgreen else green);
-            if (h % 173 == 0) put(x, y, '♣', black);
+    if (surge > 0) {
+        surge -= 1;
+        static(f, true);
+        if (nkmsg > 0) {
+            const k = &kmsgs[(nkmsg - 1) % kmsgs.len];
+            const msg = k.buf[0..@min(k.len, @as(usize, @intCast(W)))];
+            const mx = @divTrunc(W - @as(i32, @intCast(msg.len)), 2);
+            for (msg, 0..) |c, i| paint(mx + @as(i32, @intCast(i)), @divTrunc(H, 2), c, bwhite, red);
         }
+    } else {
+        static(f, false);
+        wall(s, t, f);
+        presence(f);
     }
 
-    if (rain) {
-        x = 0;
-        while (x < W) : (x += 1) {
-            const h = hash(x, 0, 13);
-            if (h % 4 != 0) continue;
-            const fall: u32 = (h >> 4) + f * (1 + h % 3);
-            for ([_]u32{ 0, @intCast(@divTrunc(road, 2)) }) |o| {
-                const dy: i32 = @intCast((fall + o) % @as(u32, @intCast(road)));
-                put(x, dy, '|', if (dy < hz) (if (day) blue else bcyan) else bcyan);
-            }
-        }
-    }
-
-    for (peers[0..np], 0..) |*p, i| {
-        const k: i32 = @intCast(i);
-        const slot = @divTrunc(W, @as(i32, @intCast(np)));
-        if (slot < 4) break;
-        const name = p.name[0..@min(p.len, @as(usize, @intCast(slot - 1)))];
-        const px = slot * k + @divTrunc(slot, 2) - 1;
-        const fx: f32 = @floatFromInt(px + 1);
-        const half: i32 = @intFromFloat(2 + (@sin(fx / 7) + 1) * 1.5 + (@sin(fx / 19 + 2) + 1) * 1.5);
-        const top = hz - 1 - @divTrunc(half - 1, 2);
-        _ = text(px, top - 1, "▄█▄", bred);
-        put(px, top, '█', brown);
-        put(px + 2, top, '█', brown);
-        const flame = hash(k, @intCast(f), 17) % 3;
-        if (p.online) put(px + 1, top, if (flame == 0) '▓' else '▒', if (flame == 2) yellow else bred) else put(px + 1, top, '█', black);
-        if (p.active) put(px + 3, top - 2 - @as(i32, @intCast((f / 2 + i) % 2)), '°', if (day) bwhite else gray);
-        _ = text(px + 1 - @as(i32, @intCast(name.len / 2)), top - 2, name, if (p.online) (if (day) bwhite else white) else gray);
-    }
-
-    rect(0, road, W, 1, '·', black, brown);
     const kb = s.net / 1024;
-    if (kb >= 1) cart += @floatCast(@min(2.0, 0.1 + @log2(kb) * 0.08));
-    const cx = @as(i32, @intFromFloat(@mod(cart, @as(f32, @floatFromInt(W + 6))))) - 5;
-    _ = text(cx, road, "◙▓▓▓◙", yellow);
-    put(cx, road, '◙', black);
-    put(cx + 4, road, '◙', black);
-
-    const base = road - 1;
-    const bx = 2;
-    sprite(bx, base - 6, &roof, bred);
-    rect(bx + 1, base - 3, 12, 4, ' ', white, red);
-    sprite(bx + 4, base - 2, &door, bwhite);
-
-    const sx = bx + 17;
-    const sh: i32 = 9;
-    sprite(sx, base - sh + 1, &.{" ▄██▄ "}, white);
-    const filled: i32 = @intCast(@divTrunc(@as(u32, @intCast(sh - 1)) * s.disk + 50, 100));
-    var j: i32 = 0;
-    while (j < sh - 1) : (j += 1) {
-        const row = base - j;
-        put(sx, row, '▐', white);
-        put(sx + 5, row, '▌', white);
-        rect(sx + 1, row, 4, 1, if (j < filled) '█' else ' ', yellow, black);
+    const tears: u32 = 1 + (if (kb >= 2) @as(u32, @intFromFloat(@min(8, @log2(kb) / 2))) else 0);
+    for (0..tears) |g| {
+        const hy = hash(@intCast(g), @bitCast(f), 21);
+        const y: i32 = @intCast(hy % @as(u32, @intCast(H - 1)));
+        const row = back[@intCast(y * W)..@intCast(y * W + W)];
+        std.mem.rotate(Cell, row, (hy >> 8) % 7 + 1);
+        if (hy % 2 == 0) for (row) |*c| if (c.ch != ' ') {
+            c.fg = bmagenta;
+        };
     }
 
-    const hx = sx + 12;
-    const hy = base - 9;
-    j = hy + 1;
-    while (j < base) : (j += 1) put(hx, j, '║', white);
-    _ = text(hx - 1, base, "▄█▄", white);
-    rot += @min(2, @as(f32, if (rain) 0.4 else 0.1) + s.busy / 100 * 1.5);
-    const d0: u32 = @as(u32, @intFromFloat(rot)) % 8;
-    const dirs = [8][3]i32{ .{ 1, 0, '─' }, .{ 1, -1, '/' }, .{ 0, -1, '│' }, .{ -1, -1, '\\' }, .{ -1, 0, '─' }, .{ -1, 1, '/' }, .{ 0, 1, '│' }, .{ 1, 1, '\\' } };
-    for (0..4) |b| {
-        const d = dirs[(d0 + b * 2) % 8];
-        const len: i32 = if (d[1] == 0) 4 else 2;
-        var l: i32 = 1;
-        while (l <= len) : (l += 1) put(hx + d[0] * l, hy + d[1] * l, @intCast(d[2]), bwhite);
-    }
-    put(hx, hy, 'o', bwhite);
-
-    fields(hx + 7, hz + 1, W - 1, road, day, f);
     kernelLog(s.tz);
     status(s, local);
-}
-
-fn fields(x0: i32, y0: i32, x1: i32, y1: i32, day: bool, f: u32) void {
-    if (nw == 0) return;
-    const gap = 2;
-    const aw = x1 - x0;
-    const ah = y1 - y0;
-    const fit = std.math.clamp(@divTrunc(aw + gap, 28 + gap), 1, MAX_WORK) * @max(1, @divTrunc(ah, 7));
-    const n: i32 = @min(@as(i32, @intCast(nw)), fit);
-    const cols = std.math.clamp(@divTrunc(aw + gap, 28 + gap), 1, n);
-    const rows = @divTrunc(n + cols - 1, cols);
-    const pw = @min(36, @divTrunc(aw + gap, cols) - gap);
-    const ph = std.math.clamp(@divTrunc(ah, rows) - 1, 4, 10);
-    if (pw < 12) return;
-    const top = @max(y0, y1 - rows * (ph + 1));
-    for (works[0..@intCast(n)], 0..) |*w, i| {
-        const k: i32 = @intCast(i);
-        const px = x0 + @mod(k, cols) * (pw + gap);
-        const py = top + @divTrunc(k, cols) * (ph + 1);
-        if (py + ph > y1) break;
-        plot(w, k, px, py, pw, ph, day, f);
-    }
-}
-
-fn plot(w: *Work, k: i32, x: i32, y: i32, pw: i32, ph: i32, day: bool, f: u32) void {
-    const inner_w = pw - 2;
-    const inner_h = ph - 2;
-    rect(x + 1, y + 1, inner_w, inner_h, ' ', brown, if (w.up) brown else if (day) green else black);
-    var j: i32 = 1;
-    while (j <= inner_h) : (j += 1) {
-        var i: i32 = 1;
-        while (i <= inner_w) : (i += 1) {
-            if (!w.up) {
-                if (hash(i, j, @intCast(k)) % 4 == 0) put(x + i, y + j, '~', brown);
-                continue;
-            }
-            const stage = growth(w.rss) -| @as(usize, @intFromBool(hash(i, j, @intCast(k)) % 3 == 0));
-            put(x + i, y + j, crops[stage], if (stage == 0) yellow else bgreen);
-        }
-    }
-    var i: i32 = 1;
-    while (i < pw - 1) : (i += 1) {
-        put(x + i, y, '─', white);
-        put(x + i, y + ph - 1, '─', white);
-    }
-    j = 1;
-    while (j < ph - 1) : (j += 1) {
-        put(x, y + j, '│', white);
-        put(x + pw - 1, y + j, '│', white);
-    }
-    put(x, y, '┌', white);
-    put(x + pw - 1, y, '┐', white);
-    put(x, y + ph - 1, '└', white);
-    put(x + pw - 1, y + ph - 1, '┘', white);
-
-    var nb: [40]u8 = undefined;
-    const full = label(w.path());
-    const name = std.fmt.bufPrint(&nb, " {s} ", .{full[0..@min(full.len, @as(usize, @intCast(pw - 4)))]}) catch "";
-    _ = text(x + 1, y, name, if (w.up) bwhite else gray);
-    var lb: [40]u8 = undefined;
-    var hb: [8]u8 = undefined;
-    const info = if (w.up) std.fmt.bufPrint(&lb, " {s} {d:.0}% ", .{ human(&hb, w.rss), w.cpu }) catch "" else " off ";
-    _ = text(x + 1, y + ph - 1, info[0..@min(info.len, @as(usize, @intCast(pw - 2)))], if (w.up) bwhite else gray);
-
-    if (!w.up) {
-        put(x + 2 + @as(i32, @intCast(hash(k, 0, 9) % @as(u32, @intCast(inner_w - 2)))), y + 1, 'v', black);
-        return;
-    }
-    if (w.cpu < 1) {
-        put(x + inner_w, y + inner_h, '☺', bwhite);
-        return;
-    }
-    w.pos += @min(30, 2 + w.cpu / 10) / FPS;
-    const workers: i32 = @min(inner_h, 1 + @as(i32, @intFromFloat(w.cpu / 100)));
-    const lane = 2 * inner_w;
-    var b: i32 = 0;
-    while (b < workers) : (b += 1) {
-        const p = @mod(@as(i32, @intFromFloat(w.pos)) + b * 5, lane);
-        const wx = if (p < inner_w) p else lane - 1 - p;
-        put(x + 1 + wx, y + 1 + @mod(b * 2 + @as(i32, @intCast(f / 64)), inner_h), '☻', bwhite);
-    }
-}
-
-fn growth(rss: u64) usize {
-    const steps = [_]u64{ 16 << 20, 64 << 20, 256 << 20, 1 << 30 };
-    var g: usize = 0;
-    for (steps) |t| g += @intFromBool(rss >= t);
-    return g;
 }
 
 fn human(buf: []u8, bytes: u64) []const u8 {
@@ -1058,7 +969,13 @@ fn status(s: *const Sys, local: i64) void {
         var i: i32 = 0;
         while (i < 4) : (i += 1) put(x + i, y, '■', if (i < bars) tone else gray);
         var db: [16]u8 = undefined;
-        _ = text(x + 5, y, std.fmt.bufPrint(&db, "{d}dBm", .{s.dbm}) catch "", white);
+        x = text(x + 5, y, std.fmt.bufPrint(&db, "{d}dBm", .{s.dbm}) catch "", white);
+    }
+    if (np > 0) {
+        var on: usize = 0;
+        for (peers[0..np]) |p| on += @intFromBool(p.online);
+        var pb: [32]u8 = undefined;
+        _ = text(x, y, std.fmt.bufPrint(&pb, " │ tail {d}/{d}", .{ on, np }) catch "", white);
     }
 }
 
@@ -1103,10 +1020,32 @@ test "kmsg keeps kernel errors only" {
     try std.testing.expect(parseKmsg("garbage") == null);
 }
 
-test "rain falls in some slots but not most" {
-    var wet: u32 = 0;
-    for (0..1000) |i| wet += @intFromBool(raining(@as(i64, @intCast(i)) * 1200));
-    try std.testing.expect(wet > 50 and wet < 250);
+test "noise stays in range and is smooth" {
+    var x: f32 = -3;
+    var last = noise(x, 0.5);
+    while (x < 40) : (x += 0.05) {
+        const v = noise(x, 0.5);
+        try std.testing.expect(v >= 0 and v <= 1 and @abs(v - last) < 0.2);
+        last = v;
+    }
+}
+
+test "eyes open only inside their window" {
+    _ = resize(.{ 80, 24 });
+    var open: u32 = 0;
+    var f: u32 = 0;
+    while (f < FPS * 45 * 8) : (f += 1) {
+        @memset(back[0..@intCast(W * H)], .{});
+        presence(f);
+        const seen = for (back[0..@intCast(W * H)]) |c| {
+            if (c.ch == '▄') break true;
+        } else false;
+        if (seen) {
+            open += 1;
+            try std.testing.expect(f % (FPS * 45) >= FPS * 20 and f % (FPS * 45) < FPS * 24);
+        }
+    }
+    try std.testing.expect(open > 0);
 }
 
 test "resize reports only real size changes" {
@@ -1126,7 +1065,6 @@ test "parsers and labels" {
     var b: [8]u8 = undefined;
     try std.testing.expectEqualStrings("312M", human(&b, 312 << 20));
     try std.testing.expectEqualStrings("1.5G", human(&b, 3 << 29));
-    try std.testing.expectEqual(@as(usize, 3), growth(300 << 20));
 }
 
 test "scene draws at small, typical and max sizes without escaping the grid" {
@@ -1144,6 +1082,8 @@ test "scene draws at small, typical and max sizes without escaping the grid" {
         _ = resize(size);
         for ([_]i64{ 0, 7 * 3600, 13 * 3600, 23 * 3600 }) |t| {
             nw = MAX_WORK;
+            draw(&sys, 999, t);
+            surge = 3;
             draw(&sys, 999, t);
             nw = 0;
             draw(&sys, 0, t + 1200 * 7);
