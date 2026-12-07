@@ -2,7 +2,7 @@ const std = @import("std");
 const linux = std.os.linux;
 
 const usage =
-    \\usage: farm [--once] [--idle secs] [--night H-H] [cgroup...]
+    \\usage: blackwall [--once] [--idle secs] [--night H-H] [cgroup...]
     \\
     \\  Draws a wall of red strings on its own virtual console and switches
     \\  to it after the active console has seen no input for --idle seconds
@@ -82,7 +82,7 @@ const Sys = struct {
     ts_at: i64 = 0,
     at: i64 = 0,
     tz: i32 = 0,
-    host: []const u8 = "farm",
+    host: []const u8 = "blackwall",
 };
 
 const Work = struct {
@@ -225,7 +225,7 @@ fn daemon(sys: *Sys, idle: i64, night: [2]u8) noreturn {
 }
 
 fn fail(msg: []const u8) noreturn {
-    std.debug.print("farm: {s}\n", .{msg});
+    std.debug.print("blackwall: {s}\n", .{msg});
     std.process.exit(2);
 }
 

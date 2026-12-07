@@ -4,7 +4,7 @@
   zig,
 }:
 stdenv.mkDerivation {
-  pname = "farm";
+  pname = "blackwall";
   version = "0.1.0";
   src = lib.fileset.toSource {
     root = ./.;
@@ -12,5 +12,5 @@ stdenv.mkDerivation {
   };
   nativeBuildInputs = [zig.hook];
   doCheck = true;
-  meta.mainProgram = "farm";
+  meta.mainProgram = "blackwall";
 }

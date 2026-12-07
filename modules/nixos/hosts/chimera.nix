@@ -2,8 +2,8 @@
   flake.modules.nixos.chimera = {
     imports = with inputs.self.modules.nixos; [
       base
+      blackwall
       chi
-      farm
       nanovu
       nvmeBtrfs
       pavlov

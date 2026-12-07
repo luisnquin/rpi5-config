@@ -1,13 +1,13 @@
 {...}: {
-  flake.modules.nixos.farm = {
+  flake.modules.nixos.blackwall = {
     config,
     lib,
     pkgs,
     ...
   }: let
-    farm = pkgs.callPackage ../../../pkgs/farm {};
+    blackwall = pkgs.callPackage ../../../pkgs/blackwall {};
   in {
-    options.services.farm.workloads = lib.mkOption {
+    options.services.blackwall.workloads = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = ["skinner.service"];
       description = "cgroups always drawn first, even when stopped: a unit under system.slice or a path under /sys/fs/cgroup. Other services and user slices are discovered.";
@@ -17,15 +17,15 @@
       # nixos-raspberrypi sets 7, so every USB info line lands on tty7 and scrolls the scene.
       boot.consoleLogLevel = lib.mkForce 3;
 
-      environment.systemPackages = [farm];
+      environment.systemPackages = [blackwall];
 
-      systemd.services.farm = {
-        description = "farm screensaver on tty7";
+      systemd.services.blackwall = {
+        description = "blackwall screensaver on tty7";
         wantedBy = ["multi-user.target"];
         after = ["systemd-user-sessions.service"];
         conflicts = ["getty@tty7.service"];
         serviceConfig = {
-          ExecStart = lib.escapeShellArgs ([(lib.getExe farm) "--idle" "300" "--night" "1-7"] ++ config.services.farm.workloads);
+          ExecStart = lib.escapeShellArgs ([(lib.getExe blackwall) "--idle" "300" "--night" "1-7"] ++ config.services.blackwall.workloads);
           StandardInput = "tty";
           StandardOutput = "tty";
           TTYPath = "/dev/tty7";

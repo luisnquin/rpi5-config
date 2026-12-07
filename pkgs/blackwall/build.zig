@@ -6,7 +6,7 @@ pub fn build(b: *std.Build) void {
         .target = b.standardTargetOptions(.{}),
         .optimize = b.standardOptimizeOption(.{}),
     });
-    b.installArtifact(b.addExecutable(.{ .name = "farm", .root_module = mod }));
+    b.installArtifact(b.addExecutable(.{ .name = "blackwall", .root_module = mod }));
     const tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
     b.step("test", "Run unit tests").dependOn(&tests.step);
 }
