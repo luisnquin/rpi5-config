@@ -7,30 +7,11 @@
   }: let
     skinner = pkgs.callPackage ../../../pkgs/skinner {};
     phone = pkgs.callPackage "${inputs.nixos-config}/pkgs/phone" {};
-    secret = name: {
-      file = ../../../secrets/${name}.age;
-      owner = "luisnquin";
-    };
-    paths = config.age.secrets;
 
     # pavlov also needs argent's devtools set to manual under App launch (system processes):
     # EMUI otherwise freezes that helper ~10s after it starts and every UI read hangs.
     pavlovSetup = pkgs.writeShellScript "pavlov-setup" ''
-      locked() { adb shell dumpsys window | grep -q 'isStatusBarKeyguard=true'; }
       adb shell input keyevent KEYCODE_WAKEUP
-      sleep 1
-      if locked; then
-        adb shell input swipe 540 1900 540 700 250
-        sleep 1
-        adb shell input text "$PAVLOV_PIN"
-        adb shell input keyevent KEYCODE_ENTER
-        sleep 2
-        if locked; then
-          echo "pavlov-setup: keyguard still up after PIN" >&2
-          adb exec-out screencap -p >"$SKINNER_RUN_DIR/keyguard.png"
-          exit 1
-        fi
-      fi
       adb shell pm disable-user --user 0 com.huawei.android.hwouc >/dev/null
       adb shell settings put global hide_error_dialogs 1
       for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -64,21 +45,16 @@
       devices.pavlov = {
         setup = "${pavlovSetup}";
         recover = "pavlov-recover";
-        env.PAVLOV_PIN = paths.pavlov-pin.path;
       };
       repos.sevastopol = {
         url = "git@github.com:cuentacero/sevastopol.git";
       };
     };
   in {
-    imports = [inputs.agenix.nixosModules.default];
-
     nixpkgs.config = {
       android_sdk.accept_license = true;
       allowUnfreePredicate = pkg: lib.hasPrefix "android-sdk" (lib.getName pkg) || lib.elem (lib.getName pkg) ["cmdline-tools" "platform-tools" "build-tools" "platforms" "tools"];
     };
-
-    age.secrets = lib.genAttrs ["pavlov-pin"] secret;
 
     # Jobs run npm-shipped prebuilt binaries, such as argent's simulator-server.
     programs.nix-ld.enable = true;

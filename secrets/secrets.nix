@@ -4,7 +4,6 @@ let
 in {
   "wifi.env.age".publicKeys = [luisnquin chimera];
   "cloudflared-chimera.age".publicKeys = [luisnquin chimera];
-  "pavlov-pin.age".publicKeys = [luisnquin chimera];
   "chi-github.age".publicKeys = [luisnquin chimera];
   "chi-builder.age".publicKeys = [luisnquin chimera];
   "nanovu-stg-secret-key.age".publicKeys = [luisnquin chimera];
