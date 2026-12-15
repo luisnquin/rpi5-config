@@ -14,8 +14,8 @@
     };
 
     config = {
-      # nixos-raspberrypi sets 7, so every USB info line lands on tty7 and scrolls the scene.
-      boot.consoleLogLevel = lib.mkForce 3;
+      # Anything printed lands on tty7 and scrolls the scene. 3 still lets crit through: "Undervoltage detected!".
+      boot.consoleLogLevel = lib.mkForce 2;
 
       environment.systemPackages = [blackwall];
 
