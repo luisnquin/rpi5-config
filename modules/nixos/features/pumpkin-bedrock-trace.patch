@@ -1,0 +1,81 @@
+diff --git a/crates/pumpkin-core/src/net/bedrock/mod.rs b/crates/pumpkin-core/src/net/bedrock/mod.rs
+index 6d6319fe3..54d8d2f54 100644
+--- a/crates/pumpkin-core/src/net/bedrock/mod.rs
++++ b/crates/pumpkin-core/src/net/bedrock/mod.rs
+@@ -1015,6 +1015,12 @@ impl BedrockClient {
+     }
+ 
+     pub fn serialize_packet<P: BClientPacket>(&self, packet: &P) -> Result<Bytes, Error> {
++        if !matches!(
++            P::PACKET_ID,
++            58 | 111 | 40 | 121 | 115 | 174 | 18 | 39 | 157 | 67
++        ) {
++            tracing::info!("btrace out id={}", P::PACKET_ID);
++        }
+         let mut buf = Vec::new();
+         Self::write_raw_packet(packet, &mut buf)?;
+         Ok(buf.into())
+@@ -1601,6 +1607,9 @@ impl BedrockClient {
+     ) -> Result<(), Error> {
+         let payload = &packet.payload[..];
+         let reader = &mut &payload[..];
++        if !matches!(packet.id, 144 | 115 | 69 | 136) {
++            tracing::info!("btrace in id={}", packet.id);
++        }
+         match packet.id {
+             SClientCacheStatus::PACKET_ID => {
+                 let packet = SClientCacheStatus::read(reader)?;
+@@ -1633,6 +1642,24 @@ impl BedrockClient {
+             }
+             SPlayerAuthInput::PACKET_ID => {
+                 let packet = SPlayerAuthInput::read(reader)?;
++                {
++                    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
++                    let flags = format!("{:?}", packet.input_data);
++                    let mut last = LAST
++                        .lock()
++                        .unwrap_or_else(std::sync::PoisonError::into_inner);
++                    if *last != flags {
++                        tracing::info!("btrace in auth_input flags={flags}");
++                        *last = flags;
++                    }
++                    if packet.item_interaction.is_some() || packet.item_stack_request.is_some() {
++                        tracing::info!(
++                            "btrace in auth_input item_interaction={:?} item_stack_request={:?}",
++                            packet.item_interaction,
++                            packet.item_stack_request
++                        );
++                    }
++                }
+                 self.handle_player_auth_input(player, packet, server);
+             }
+             SRequestChunkRadius::PACKET_ID => {
+@@ -1641,10 +1668,12 @@ impl BedrockClient {
+             }
+             SInventoryTransaction::PACKET_ID => {
+                 let packet = SInventoryTransaction::read(reader)?;
++                tracing::info!("btrace in {packet:?}");
+                 self.handle_inventory_action(player, packet);
+             }
+             SItemStackRequest::PACKET_ID => {
+                 let packet = SItemStackRequest::read(reader)?;
++                tracing::info!("btrace in {packet:?}");
+                 self.handle_item_stack_request(player, packet);
+             }
+             SInteract::PACKET_ID => {
+@@ -1701,6 +1730,7 @@ impl BedrockClient {
+             }
+             SPlayerAction::PACKET_ID => {
+                 let packet = SPlayerAction::read(reader)?;
++                tracing::info!("btrace in {packet:?}");
+                 self.handle_player_action(player, server, &packet);
+             }
+             SRespawn::PACKET_ID => {
+@@ -1741,6 +1771,7 @@ impl BedrockClient {
+             }
+             SMobEquipment::PACKET_ID => {
+                 let packet = SMobEquipment::read(reader)?;
++                tracing::info!("btrace in {packet:?}");
+                 self.handle_mob_equipment(server, player, &packet);
+             }
+             SPlayerHotbar::PACKET_ID => {

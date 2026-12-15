@@ -1,0 +1,68 @@
+diff --git a/crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs b/crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs
+index 005f075a4..e3cf0ced2 100644
+--- a/crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs
++++ b/crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs
+@@ -3,6 +3,9 @@ use super::*;
+ use crate::item::registry::should_try_block_placement;
+ use pumpkin_protocol::bedrock::server::inventory_transaction::HandSlot;
+ 
++/// Ticks a Bedrock client may run ahead of the server when it finishes using an item.
++const USE_TOLERANCE_TICKS: i32 = 6;
++
+ impl BedrockClient {
+     fn correct_rejected_food_use(&self, player: &Player) {
+         // Holding use can repeat rejected transactions. Limit prediction corrections
+@@ -85,7 +88,15 @@ impl BedrockClient {
+             drop(player_screen_handler);
+         }
+ 
+-        for action in &packet.actions {
++        // Item use transactions carry the client's predicted slot changes; the server computes
++        // the result itself, so applying them would consume the used item twice.
++        let predicted = matches!(
++            packet.transaction_data,
++            TransactionData::UseItem(_)
++                | TransactionData::UseItemOnEntity(_)
++                | TransactionData::ReleaseItem(_)
++        );
++        for action in packet.actions.iter().filter(|_| !predicted) {
+             use pumpkin_protocol::bedrock::server::inventory_transaction::InventoryActionSource;
+             let source_type = InventoryActionSource::from(action.source_type);
+             if source_type == InventoryActionSource::World {
+@@ -366,6 +377,17 @@ impl BedrockClient {
+                                         .is_some_and(|item| {
+                                             item.are_items_and_components_equal(&held)
+                                         });
++                            // The client repeats click-air when it finishes eating; its timer runs
++                            // ahead of ours, so finish on the next tick if we're nearly done.
++                            if already_using
++                                && player.living_entity.item_use_time.load(Ordering::Relaxed)
++                                    <= USE_TOLERANCE_TICKS
++                            {
++                                player
++                                    .living_entity
++                                    .item_use_time
++                                    .store(1, Ordering::Relaxed);
++                            }
+                             if !already_using
+                                 && held.get_data_component::<ConsumableImpl>().is_some()
+                             {
+@@ -515,7 +537,17 @@ impl BedrockClient {
+                     ActionType::Attack => player.attack(&event.target),
+                 }
+             }
+-            TransactionData::ReleaseItem(_data) => {
++            TransactionData::ReleaseItem(data) => {
++                // A release at (or just before) the end means the client finished: complete the
++                // use on the next tick instead of cancelling it, since the client's timer runs ahead.
++                let remaining = player.living_entity.item_use_time.load(Ordering::Relaxed);
++                if remaining > 0 && (data.action_type.0 == 1 || remaining <= USE_TOLERANCE_TICKS) {
++                    player
++                        .living_entity
++                        .item_use_time
++                        .store(1, Ordering::Relaxed);
++                    return;
++                }
+                 let item_in_use = player
+                     .living_entity
+                     .item_in_use

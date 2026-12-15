@@ -7,12 +7,17 @@
         (import pkgs.path {
           localSystem = "x86_64-linux";
           crossSystem = pkgs.stdenv.hostPlatform.system;
-        }).pumpkin.overrideAttrs (finalAttrs: prev: {
+        }).pumpkin.overrideAttrs (_: prev: {
+          # No tagged release speaks Bedrock 1.26.70 yet; 0.2.2 rejects those clients as outdated.
+          version = "0.2.2-unstable-2026-12-09";
           src = prev.src.override {
-            tag = finalAttrs.version;
-            hash = "sha256-tARFL+GYHaw+zNIQeKpOBRkEVkvWZ2grFZji1aa9FCA=";
+            tag = null;
+            rev = "5a392a8e4845d4111f002f17dbb454a8b8cd23bd";
+            hash = "sha256-rqlZPASyn5gp1WDibuHlBFgRnEXlWnvONlYjvV0+JDc=";
           };
-          cargoHash = "sha256-vXtHZF3yVoaeKpJKKvaoK+pnAI/fkrMH9uCM3eoSb4g=";
+          cargoHash = "sha256-EI4is4/nKVSzPwSCIFRVc6qT5L1dR9z6He2uxARV8t8=";
+          # Bedrock: placing a block took two items, finishing a meal cancelled it.
+          patches = (prev.patches or []) ++ [./pumpkin-bedrock-item-use.patch ./pumpkin-bedrock-trace.patch];
           doCheck = false;
           env =
             prev.env
