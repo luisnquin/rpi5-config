@@ -62,6 +62,7 @@
       chi-android-keystore-pass.file = ../../../secrets/chi-android-keystore-pass.age;
       upgrade-debug-keystore.file = ../../../secrets/upgrade-debug-keystore.age;
       upgrade-debug-keystore-pass.file = ../../../secrets/upgrade-debug-keystore-pass.age;
+      repbit-dev-api-url.file = ../../../secrets/repbit-dev-api-url.age;
     };
 
     programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
@@ -102,6 +103,9 @@
         "0xc000022070.chi.staging.keystore-password" = config.age.secrets.chi-android-keystore-pass.path;
         "0xc000022070.upgrade.development.keystore" = config.age.secrets.upgrade-debug-keystore.path;
         "0xc000022070.upgrade.development.keystore-password" = config.age.secrets.upgrade-debug-keystore-pass.path;
+        "luisnquin.repbit.development.keystore" = config.age.secrets.upgrade-debug-keystore.path;
+        "luisnquin.repbit.development.keystore-password" = config.age.secrets.upgrade-debug-keystore-pass.path;
+        "luisnquin.repbit.development.api-url" = config.age.secrets.repbit-dev-api-url.path;
       };
       builders = [
         {
