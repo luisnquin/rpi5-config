@@ -58,6 +58,8 @@
       cloudflared-chimera.file = ../../../secrets/cloudflared-chimera.age;
       chi-github.file = ../../../secrets/chi-github.age;
       chi-builder.file = ../../../secrets/chi-builder.age;
+      chi-android-keystore.file = ../../../secrets/chi-android-keystore.age;
+      chi-android-keystore-pass.file = ../../../secrets/chi-android-keystore-pass.age;
     };
 
     programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
@@ -93,6 +95,10 @@
       agents = [pkgs.llm-agents.claude-code pkgs.llm-agents.codex];
       githubSecretFile = config.age.secrets.chi-github.path;
       sshKeyFile = config.age.secrets.chi-builder.path;
+      credentials = {
+        "0xc000022070.chi.staging.keystore" = config.age.secrets.chi-android-keystore.path;
+        "0xc000022070.chi.staging.keystore-password" = config.age.secrets.chi-android-keystore-pass.path;
+      };
       builders = [
         {
           name = "nyx";
