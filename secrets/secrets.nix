@@ -8,6 +8,8 @@ in {
   "chi-builder.age".publicKeys = [luisnquin chimera];
   "chi-android-keystore.age".publicKeys = [luisnquin chimera];
   "chi-android-keystore-pass.age".publicKeys = [luisnquin chimera];
+  "upgrade-debug-keystore.age".publicKeys = [luisnquin chimera];
+  "upgrade-debug-keystore-pass.age".publicKeys = [luisnquin chimera];
   "nanovu-stg-secret-key.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-dev.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-stg.age".publicKeys = [luisnquin chimera];
