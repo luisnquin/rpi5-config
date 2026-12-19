@@ -63,6 +63,8 @@
       upgrade-debug-keystore.file = ../../../secrets/upgrade-debug-keystore.age;
       upgrade-debug-keystore-pass.file = ../../../secrets/upgrade-debug-keystore-pass.age;
       repbit-dev-api-url.file = ../../../secrets/repbit-dev-api-url.age;
+      chi-env.file = ../../../secrets/chi-env.age;
+      sevastopol-senv.file = ../../../secrets/sevastopol-senv.age;
     };
 
     programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
@@ -97,6 +99,7 @@
       hooks.ntfy = lib.getExe ntfy;
       agents = [pkgs.llm-agents.claude-code pkgs.llm-agents.codex];
       githubSecretFile = config.age.secrets.chi-github.path;
+      environmentFile = config.age.secrets.chi-env.path;
       sshKeyFile = config.age.secrets.chi-builder.path;
       credentials = {
         "0xc000022070.chi.staging.keystore" = config.age.secrets.chi-android-keystore.path;
@@ -106,6 +109,7 @@
         "luisnquin.repbit.development.keystore" = config.age.secrets.upgrade-debug-keystore.path;
         "luisnquin.repbit.development.keystore-password" = config.age.secrets.upgrade-debug-keystore-pass.path;
         "luisnquin.repbit.development.api-url" = config.age.secrets.repbit-dev-api-url.path;
+        "cuentacero.sevastopol.senv" = config.age.secrets.sevastopol-senv.path;
       };
       builders = [
         {
