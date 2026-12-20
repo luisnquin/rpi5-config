@@ -13,6 +13,7 @@ in {
   "repbit-dev-api-url.age".publicKeys = [luisnquin chimera];
   "chi-env.age".publicKeys = [luisnquin chimera];
   "sevastopol-senv.age".publicKeys = [luisnquin chimera];
+  "sevastopol-expo-token.age".publicKeys = [luisnquin chimera];
   "nanovu-stg-secret-key.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-dev.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-stg.age".publicKeys = [luisnquin chimera];

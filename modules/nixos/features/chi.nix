@@ -65,6 +65,7 @@
       repbit-dev-api-url.file = ../../../secrets/repbit-dev-api-url.age;
       chi-env.file = ../../../secrets/chi-env.age;
       sevastopol-senv.file = ../../../secrets/sevastopol-senv.age;
+      sevastopol-expo-token.file = ../../../secrets/sevastopol-expo-token.age;
     };
 
     programs.ssh.knownHosts.rose.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGTu/1lclZJL4iiAtG4jEtScWDtAYdyvGHVQ6Co98074";
@@ -110,6 +111,7 @@
         "luisnquin.repbit.development.keystore-password" = config.age.secrets.upgrade-debug-keystore-pass.path;
         "luisnquin.repbit.development.api-url" = config.age.secrets.repbit-dev-api-url.path;
         "cuentacero.sevastopol.senv" = config.age.secrets.sevastopol-senv.path;
+        "cuentacero.sevastopol.expo-token" = config.age.secrets.sevastopol-expo-token.path;
       };
       builders = [
         {
