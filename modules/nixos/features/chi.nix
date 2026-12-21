@@ -160,6 +160,8 @@
         MALLOC_ARENA_MAX = "1";
         MALLOC_MMAP_THRESHOLD_ = "65536";
         MALLOC_TRIM_THRESHOLD_ = "65536";
+        # Recipes on chimera call adb directly; this points them at luisnquin's server, which holds the handset.
+        ADB_SERVER_SOCKET = "tcp:127.0.0.1:5037";
       };
       serviceConfig = {
         Restart = lib.mkForce "always";
