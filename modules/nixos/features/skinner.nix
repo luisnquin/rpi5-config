@@ -45,11 +45,7 @@
       devices.pavlov = {
         setup = "${pavlovSetup}";
         recover = "pavlov-recover";
-      };
-      repos.sevastopol = {
-        url = "git@github.com:cuentacero/sevastopol.git";
-      };
-    };
+      };    };
   in {
     nixpkgs.config = {
       android_sdk.accept_license = true;

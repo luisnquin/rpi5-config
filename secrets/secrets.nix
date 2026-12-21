@@ -14,6 +14,9 @@ in {
   "chi-env.age".publicKeys = [luisnquin chimera];
   "sevastopol-senv.age".publicKeys = [luisnquin chimera];
   "sevastopol-expo-token.age".publicKeys = [luisnquin chimera];
+  "sevastopol-qa-keystore.age".publicKeys = [luisnquin chimera];
+  "sevastopol-qa-keystore-pass.age".publicKeys = [luisnquin chimera];
+  "sevastopol-qa-key-pass.age".publicKeys = [luisnquin chimera];
   "nanovu-stg-secret-key.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-dev.age".publicKeys = [luisnquin chimera];
   "nanovu-fcm-stg.age".publicKeys = [luisnquin chimera];
