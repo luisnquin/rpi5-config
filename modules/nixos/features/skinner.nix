@@ -13,7 +13,11 @@
     pavlovSetup = pkgs.writeShellScript "pavlov-setup" ''
       adb shell input keyevent KEYCODE_WAKEUP
       adb shell pm disable-user --user 0 com.huawei.android.hwouc >/dev/null
+      # 1: crash and ANR dialogs stay hidden, so they never cover the app under test.
       adb shell settings put global hide_error_dialogs 1
+      # 7: screen on under AC (1), USB (2) and wireless (4) power, so long runs never go dark. pavlov-charge resets it.
+      adb shell settings put global stay_on_while_plugged_in 7
+      # 0: no window, transition or animator animations, so taps land on settled screens.
       for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
         adb shell settings put global "$scale" 0
       done

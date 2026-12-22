@@ -18,6 +18,9 @@
     power = state: "${config.security.wrapperDir}/sudo ${lib.getExe usbPower} ${state}";
     phone = pkgs.callPackage "${inputs.nixos-config}/pkgs/phone" {};
 
+    # Nobody is there to answer the prompt on a timer; every other agent on chimera still asks.
+    phoneConfig = (pkgs.formats.toml {}).generate "phone-config.toml" {devices.pavlov.consent = false;};
+
     pavlovRecover = pkgs.writeShellApplication {
       name = "pavlov-recover";
       runtimeInputs = [phone pkgs.android-tools pkgs.bash];
@@ -38,10 +41,20 @@
         fi
         trap 'phone release -t pavlov >/dev/null 2>&1' EXIT
 
-        battery=$(phone run -t pavlov -- adb shell dumpsys battery </dev/null | tr -d '\r') || battery=
+        battery=$(phone run -t pavlov -- adb shell '
+          # 0: never force the screen on; lit, it can drain faster than USB charges. Skinner sets 7 for its runs.
+          settings put global stay_on_while_plugged_in 0
+          # Milliseconds without a touch before the screen sleeps: 10 min, so agents can pause between taps.
+          settings put system screen_off_timeout 600000
+          dumpsys battery
+        ' </dev/null | tr -d '\r') || battery=
         level=$(sed -n 's/^ *level: *//p' <<<"$battery")
-        state="level=''${level:-?} usb_powered=$(sed -n 's/^ *USB powered: *//p' <<<"$battery") transports=$(adb devices | grep -c 'device$')"
-        if [[ ! $level =~ ^[0-9]+$ ]]; then
+        transports=$(adb devices -l | grep -c ' device .*model:MAR_LX3Bm' || true)
+        state="level=''${level:-?} usb_powered=$(sed -n 's/^ *USB powered: *//p' <<<"$battery") transports=$transports"
+        if [[ ! $level =~ ^[0-9]+$ ]] && ((transports > 0)); then
+          echo "$state action=on reason=busy"
+          ${power "1"}
+        elif [[ ! $level =~ ^[0-9]+$ ]]; then
           echo "$state action=recover"
           pavlov-recover
         elif ((level >= 80)); then
@@ -79,7 +92,10 @@
 
     systemd.services.pavlov-charge = {
       description = "pavlov battery charge window";
-      environment.PHONE_AGENT = "pavlov-charge";
+      environment = {
+        PHONE_AGENT = "pavlov-charge";
+        XDG_CONFIG_HOME = "${pkgs.linkFarm "pavlov-charge-phone" {"phone/config.toml" = phoneConfig;}}";
+      };
       serviceConfig = {
         Type = "oneshot";
         User = "luisnquin";
