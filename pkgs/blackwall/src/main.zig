@@ -14,7 +14,7 @@ const usage =
     \\  load grows the wall and brings floods of static, network traffic
     \\  sheds sparks and tears rows, the wall burns at 80°C, and every new
     \\  kernel error from /dev/kmsg floods the screen and is written across
-    \\  the top.
+    \\  the top. The latest one keeps popping up at random spots.
     \\  --once prints a single frame to stdout and exits.
     \\
 ;
@@ -886,6 +886,48 @@ fn presence(f: u32) void {
     }
 }
 
+fn lastError(seed: u32, glitch: u32) void {
+    if (nkmsg == 0) return;
+    const k = &kmsgs[(nkmsg - 1) % kmsgs.len];
+    const msg = k.buf[0..@min(k.len, @as(usize, @intCast(W)))];
+    const h = hash(@bitCast(seed), 0, 71);
+    const room = W - @as(i32, @intCast(msg.len));
+    var x: i32 = @intCast((h >> 16) % @as(u32, @intCast(room + 1)));
+    // Rows 0-2 hold the kernel log, the last one the status bar.
+    var y: i32 = @intCast(3 + (h & 0xffff) % @as(u32, @intCast(H - 4)));
+    var bg: u3 = red;
+    if (glitch != 0) {
+        x = std.math.clamp(x + @as(i32, @intCast((glitch >> 4) % 7)) - 3, 0, room);
+        if ((glitch >> 8) % 3 == 0) y = std.math.clamp(y + @as(i32, @intCast((glitch >> 12) % 3)) - 1, 3, H - 2);
+        if ((glitch >> 16) % 5 == 0) bg = magenta;
+    }
+    for (msg, 0..) |c, i| {
+        const n = hash(@intCast(i), @bitCast(glitch), 79);
+        const ch: u21 = if (glitch != 0 and n % 12 == 0) ([_]u21{ '█', '▓', '▒', '░' })[(n >> 8) % 4] else c;
+        paint(x + @as(i32, @intCast(i)), y, ch, bwhite, bg);
+    }
+}
+
+var pop_wait: u32 = FPS * 10;
+var pop_left: u32 = 0;
+var pop_seed: u32 = 0;
+
+fn popup(f: u32, local: i64) void {
+    if (pop_left == 0) {
+        if (pop_wait > 0) {
+            pop_wait -= 1;
+            return;
+        }
+        // The frame count restarts on every show; the clock keeps the sequence from repeating.
+        pop_seed = hash(@bitCast(f), @truncate(local), 67);
+        pop_left = FPS + pop_seed % (FPS + 1);
+        pop_wait = FPS * 10 + (pop_seed >> 8) % (FPS * 10 + 1);
+    }
+    pop_left -= 1;
+    const g = hash(@bitCast(f), @bitCast(pop_seed), 73);
+    if (g % 4 != 0) lastError(pop_seed, g);
+}
+
 fn draw(s: *const Sys, frame: u64, local: i64) void {
     @memset(back[0..@intCast(W * H)], .{});
     if (W < 40 or H < 14) return status(s, local);
@@ -908,16 +950,12 @@ fn draw(s: *const Sys, frame: u64, local: i64) void {
     if (surge > 0) {
         surge -= 1;
         static(f, true);
-        if (nkmsg > 0) {
-            const k = &kmsgs[(nkmsg - 1) % kmsgs.len];
-            const msg = k.buf[0..@min(k.len, @as(usize, @intCast(W)))];
-            const mx = @divTrunc(W - @as(i32, @intCast(msg.len)), 2);
-            for (msg, 0..) |c, i| paint(mx + @as(i32, @intCast(i)), @divTrunc(H, 2), c, bwhite, red);
-        }
+        lastError(f +% surge, 0);
     } else {
         static(f, false);
         wall(s, t, f);
         presence(f);
+        popup(f, local);
     }
 
     const kb = s.net / 1024;
@@ -1046,6 +1084,57 @@ test "eyes open only inside their window" {
         }
     }
     try std.testing.expect(open > 0);
+}
+
+test "last error flickers for 1-2 s every 10-20 s, clear of the log and status rows" {
+    defer nkmsg = 0;
+    for ([_][2]i32{ .{ 40, 14 }, .{ 240, 75 } }) |size| {
+        _ = resize(size);
+        for ([_]usize{ 0, 12, 200 }) |len| {
+            nkmsg = @intFromBool(len > 0);
+            kmsgs[0] = .{ .buf = @splat('E'), .len = len };
+            pop_left = 0;
+            pop_wait = 0;
+            var on: u32 = 0;
+            var off: u32 = 0;
+            var pops: u32 = 0;
+            var lit: u32 = 0;
+            var hidden: u32 = 0;
+            for (0..FPS * 3600) |i| {
+                const f: u32 = @intCast(i);
+                @memset(back[0..@intCast(W * H)], .{});
+                const waiting = pop_left == 0 and pop_wait > 0;
+                popup(f, f / FPS);
+                var n: usize = 0;
+                for (back[0..@intCast(W * H)], 0..) |c, j| if (c.bg != 0) {
+                    const y = @divTrunc(@as(i32, @intCast(j)), W);
+                    try std.testing.expect(y >= 3 and y < H - 1);
+                    n += 1;
+                };
+                if (waiting) {
+                    try std.testing.expectEqual(@as(usize, 0), n);
+                    off += 1;
+                    continue;
+                }
+                if (off > 0) {
+                    try std.testing.expect(off >= FPS * 10 and off <= FPS * 20);
+                    off = 0;
+                }
+                on += 1;
+                if (n == 0) hidden += 1 else {
+                    lit += 1;
+                    try std.testing.expectEqual(@min(len, @as(usize, @intCast(W))), n);
+                }
+                if (pop_left == 0) {
+                    try std.testing.expect(on >= FPS and on <= FPS * 2);
+                    on = 0;
+                    pops += 1;
+                }
+            }
+            try std.testing.expect(pops > 150 and pops < 330 and hidden > 0);
+            try std.testing.expectEqual(len > 0, lit > 0);
+        }
+    }
 }
 
 test "resize reports only real size changes" {
